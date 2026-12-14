@@ -14,8 +14,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const ctx = canvas.getContext('2d');
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const ACCENT = [56, 189, 248];   // --accent
-    const ACCENT2 = [59, 130, 246];  // --accent-2
+    const ACCENT = [107, 122, 58];   // star color A (deep olive — darkened for white bg)
+    const ACCENT2 = [140, 138, 92];  // star color B (muted olive-gray)
     const LINK_DIST = 130;
     const MOUSE_RADIUS = 160;
 
@@ -46,6 +46,51 @@ document.addEventListener('DOMContentLoaded', () => {
         vy: (Math.random() - 0.5) * 0.3,
         r: Math.random() * 1.5 + 0.6,
       }));
+    }
+
+    // Occasional diagonal comet streak — a nod to the .git-comet motif used
+    // in the Projects section, echoed here so the whole page feels of a piece.
+    let comet = null;
+    function maybeSpawnComet() {
+      if (comet || prefersReducedMotion) return;
+      if (Math.random() > 0.0032) return; // roughly once every ~20-30s on average
+      const fromLeft = Math.random() > 0.5;
+      comet = {
+        x: fromLeft ? -40 : width + 40,
+        y: Math.random() * height * 0.6,
+        vx: (fromLeft ? 1 : -1) * (3.2 + Math.random() * 1.6),
+        vy: 1.1 + Math.random() * 0.6,
+        life: 0,
+        color: Math.random() > 0.5 ? ACCENT : ACCENT2,
+      };
+    }
+    function drawComet() {
+      if (!comet) return;
+      comet.x += comet.vx;
+      comet.y += comet.vy;
+      comet.life++;
+
+      const tailLen = 70;
+      const tx = comet.x - comet.vx * (tailLen / 6);
+      const ty = comet.y - comet.vy * (tailLen / 6);
+      const grad = ctx.createLinearGradient(tx, ty, comet.x, comet.y);
+      grad.addColorStop(0, `rgba(${comet.color.join(',')},0)`);
+      grad.addColorStop(1, `rgba(${comet.color.join(',')},0.85)`);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(comet.x, comet.y);
+      ctx.stroke();
+
+      ctx.fillStyle = `rgba(${comet.color.join(',')},0.9)`;
+      ctx.beginPath();
+      ctx.arc(comet.x, comet.y, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (comet.x < -80 || comet.x > width + 80 || comet.y > height + 80 || comet.life > 400) {
+        comet = null;
+      }
     }
 
     function drawFrame() {
@@ -90,6 +135,9 @@ document.addEventListener('DOMContentLoaded', () => {
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         ctx.fill();
       });
+
+      maybeSpawnComet();
+      drawComet();
     }
 
     function loop() {
@@ -143,41 +191,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
   /* =====================================================================
      CUSTOM TERMINAL CURSOR
-     A small blinking "caret" block trails the pointer with a soft lerp,
-     plus a tight dot that tracks it exactly — only on devices with a
-     real mouse (pointer:fine). Touch devices keep their native behavior
-     untouched. Text inputs keep a normal text caret for usability.
+     An I-beam shape that tracks the pointer exactly — no lag, no blink,
+     just a different shape for the same normal cursor behavior. Only on
+     devices with a real mouse (pointer:fine); touch devices are untouched,
+     and text inputs keep a normal text caret for usability.
   ===================================================================== */
   function initCustomCursor() {
     const block = document.getElementById('cursorBlock');
-    const dot = document.getElementById('cursorDot');
-    if (!block || !dot) return;
+    if (!block) return;
     if (!window.matchMedia('(pointer: fine)').matches) return;
 
     document.body.classList.add('custom-cursor');
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const lerp = prefersReducedMotion ? 1 : 0.2;
-
-    let bx = window.innerWidth / 2, by = window.innerHeight / 2;
-    let tx = bx, ty = by;
-    let hasMoved = false;
 
     window.addEventListener('pointermove', (e) => {
-      tx = e.clientX;
-      ty = e.clientY;
-      hasMoved = true;
-      dot.style.transform = `translate(${tx}px, ${ty}px) translate(-50%, -50%)`;
+      block.style.transform = `translate(${e.clientX}px, ${e.clientY}px) translate(-50%, -50%)`;
       document.body.classList.remove('cursor-hide');
     }, { passive: true });
-
-    (function raf() {
-      bx += (tx - bx) * lerp;
-      by += (ty - by) * lerp;
-      if (hasMoved) {
-        block.style.transform = `translate(${bx}px, ${by}px) translate(-50%, -50%)`;
-      }
-      requestAnimationFrame(raf);
-    })();
 
     const hoverSelector = 'a, button, .term-input, [role="button"]';
     const textSelector = 'input, textarea, .term-input';
@@ -201,78 +230,98 @@ document.addEventListener('DOMContentLoaded', () => {
   initCustomCursor();
 
   /* =====================================================================
-     DECRYPT / SCRAMBLE HEADING REVEAL
-     Section headings resolve from random glyphs into real text as they
-     scroll into view — a small nod to the terminal aesthetic. Skips
-     entirely for prefers-reduced-motion (headings just appear normally).
+     LETTER ANIMATIONS
+     Headings blur-focus into place, letter by letter. Paragraphs type out
+     with a blinking cursor. Both scroll-triggered; both skip entirely for
+     prefers-reduced-motion (text just appears normally). wrapLetters()
+     walks the DOM rather than reading textContent, so embedded tags like
+     the <em> in the About copy survive intact.
   ===================================================================== */
-  function initDecryptHeadings() {
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReducedMotion) return;
+  function wrapLetters(root) {
+    const original = root.textContent;
+    root.setAttribute('aria-label', original);
 
-    const GLYPHS = '!<>-_\\/[]{}—=+*^?#$%&01';
-    const headings = document.querySelectorAll('.section-head h2');
-
-    function scramble(el) {
-      const original = el.textContent;
-      const length = original.length;
-      let frame = 0;
-      const totalFrames = 24;
-
-      el.setAttribute('aria-label', original);
-      const interval = setInterval(() => {
-        frame++;
-        const revealCount = Math.floor((frame / totalFrames) * length);
-        let out = '';
-        for (let i = 0; i < length; i++) {
-          const ch = original[i];
-          if (ch === ' ') { out += ' '; continue; }
-          out += i < revealCount ? ch : GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
-        }
-        el.textContent = out;
-        if (frame >= totalFrames) {
-          el.textContent = original;
-          clearInterval(interval);
-        }
-      }, 28);
-    }
-
-    const io = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          scramble(entry.target);
-          io.unobserve(entry.target);
+    const chars = [];
+    function walk(node) {
+      Array.from(node.childNodes).forEach(child => {
+        if (child.nodeType === Node.TEXT_NODE) {
+          const frag = document.createDocumentFragment();
+          // Split on whitespace but KEEP the separators, so each word becomes
+          // its own inline-block wrapper. Without this, per-letter inline-block
+          // spans let the browser break a line between any two letters and
+          // words split mid-word across lines.
+          const tokens = child.textContent.split(/(\s+)/);
+          tokens.forEach(token => {
+            if (token === '') return;
+            if (/^\s+$/.test(token)) {
+              frag.appendChild(document.createTextNode(token));
+              return;
+            }
+            const word = document.createElement('span');
+            word.className = 'tw-word';
+            for (const ch of token) {
+              const span = document.createElement('span');
+              span.className = 'tw-letter';
+              span.setAttribute('aria-hidden', 'true');
+              span.textContent = ch;
+              word.appendChild(span);
+              chars.push(span);
+            }
+            frag.appendChild(word);
+          });
+          node.replaceChild(frag, child);
+        } else if (child.nodeType === Node.ELEMENT_NODE) {
+          walk(child);
         }
       });
-    }, { threshold: 0.4 });
-
-    headings.forEach(h => io.observe(h));
+    }
+    walk(root);
+    return chars;
   }
 
-  initDecryptHeadings();
+  function revealHeadingBlur(el) {
+    const chars = wrapLetters(el);
+    chars.forEach(c => c.classList.add('tw-blur'));
+    chars.forEach((c, i) => setTimeout(() => c.classList.add('in'), i * 22));
+  }
 
-  /* =====================================================================
-     SCROLL TO TOP
-     Shows the button after scrolling past the hero, hides it near the
-     top. Respects prefers-reduced-motion for the scroll behavior.
-  ===================================================================== */
-  function initScrollTop() {
-    const btn = document.getElementById('scrollTopBtn');
-    if (!btn) return;
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    const toggle = () => {
-      btn.classList.toggle('visible', window.scrollY > 480);
-    };
-    window.addEventListener('scroll', toggle, { passive: true });
-    toggle();
-
-    btn.addEventListener('click', () => {
-      window.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+  function revealParagraphTypewriter(el) {
+    const chars = wrapLetters(el);
+    chars.forEach(c => c.classList.add('tw-type'));
+    const cursor = document.createElement('span');
+    cursor.className = 'tw-cursor';
+    cursor.setAttribute('aria-hidden', 'true');
+    el.appendChild(cursor);
+    chars.forEach((c, i) => {
+      setTimeout(() => {
+        c.classList.add('in');
+        if (i === chars.length - 1) setTimeout(() => cursor.classList.add('done'), 500);
+      }, i * 12);
     });
   }
 
-  initScrollTop();
+  function initLetterAnimations() {
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) return;
+
+    const headingSelector = '.section-head h2, .project-body h3, .timeline-content h3, .skill-group h3, .education-main h3, .education-certs h3';
+    const paragraphSelector = '.hero-sub, .about-text, .contact-sub';
+    const START_DELAY = 260; // let the parent block-reveal settle first
+
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return;
+        const el = entry.target;
+        io.unobserve(el);
+        setTimeout(() => {
+          if (el.matches(headingSelector)) revealHeadingBlur(el);
+          else revealParagraphTypewriter(el);
+        }, START_DELAY);
+      });
+    }, { threshold: 0.25, rootMargin: '0px 0px -30px 0px' });
+
+    document.querySelectorAll(`${headingSelector}, ${paragraphSelector}`).forEach(el => io.observe(el));
+  }
 
   /* =====================================================================
      SCROLL TO TOP
@@ -372,19 +421,19 @@ document.addEventListener('DOMContentLoaded', () => {
       visual: 'network'
     },
     {
-      id: 'wip-next',
-      title: 'Next Build — In Progress',
+      id: 'simuos',
+      title: 'SimuOS — Operating System Kernel Simulator',
       date: '2026',
-      tags: ['Coming Soon'],
-      description: 'One of three next builds — a Unity roguelike, a recipe app (Chefolio), or a full MERN project — is currently in development. This card is a placeholder; it\'ll be swapped for the real thing (with actual code, screenshots, and technical detail) as soon as there\'s something real to show.',
-      detailLabel: 'Status',
-      detail: 'placeholder card, not a finished project — check back soon.',
-      github: 'https://github.com/abdulhadi128740-oss',
+      tags: ['Java', 'Swing', 'Operating Systems'],
+      description: 'A desktop OS kernel simulator built in Java Swing — process management with full PCB lifecycle, CPU scheduling, paged memory, semaphore synchronisation, and inter-process messaging, all driven from a multi-panel GUI showing the process table, queues, memory frames, and a live system log.',
+      detailLabel: 'Technical call',
+      detail: 'implemented FCFS and Round Robin side by side with a Gantt chart so the scheduling trade-off is visible rather than described, and paired paging with LRU replacement to make page-fault behaviour observable in real time.',
+      github: 'https://github.com/abdulhadi128740-oss/SimuOS',
       live: '',
-      visual: 'network'
+      visual: 'grid'
     }
 
-    // 👉 replace the card above with real Unity roguelike / Chefolio / MERN details when ready
+    // 👉 next projects (Unity roguelike, Chefolio, MERN app) go here when ready
   ];
 
   function projectVisualSVG(type) {
@@ -467,6 +516,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   renderProjects();
+  initLetterAnimations();
 
   /* ---------- scroll reveal ---------- */
   const revealTargets = document.querySelectorAll(
@@ -714,5 +764,275 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   initContactForm();
+
+  /* =====================================================================
+     AI GUIDE — a small avatar-driven guide that narrates the page.
+     Speaks using the browser's built-in SpeechSynthesis API (no external
+     service, no API key, works offline). Speech only ever starts from a
+     direct click — browsers block autoplayed audio without a user
+     gesture, and starting speech on load would be poor form anyway.
+  ===================================================================== */
+  function initAIGuide() {
+    const root = document.getElementById('aiGuide');
+    const avatarBtn = document.getElementById('guideAvatarBtn');
+    const panel = document.getElementById('guidePanel');
+    const closeBtn = document.getElementById('guideCloseBtn');
+    const textEl = document.getElementById('guideText');
+    const tourBtn = document.getElementById('guideTourBtn');
+    const muteBtn = document.getElementById('guideMuteBtn');
+    const tourNav = document.getElementById('guideTourNav');
+    const prevBtn = document.getElementById('guidePrevBtn');
+    const nextBtn = document.getElementById('guideNextBtn');
+    const stopBtn = document.getElementById('guideStopBtn');
+    const stepLabel = document.getElementById('guideTourStep');
+    if (!root || !avatarBtn || !panel) return;
+
+    const synth = window.speechSynthesis;
+    const canSpeak = 'speechSynthesis' in window;
+    let muted = false;
+    let voice = null;
+    let resumeTimer = null;
+    let currentAudio = null;
+
+    // Recordings live in /voice, one file per guide.id below (e.g. voice/top.mp3).
+    // If a recording is missing or fails to load, this falls back automatically
+    // to the browser's built-in voice — nothing breaks while you're still recording.
+    const VOICE_DIR = 'voice/';
+
+    // Voices load async in most browsers — grab a natural male-sounding one
+    // once available, as a fallback for whenever a recording isn't present.
+    function pickVoice() {
+      if (!canSpeak) return;
+      const voices = synth.getVoices();
+      if (!voices.length) return;
+      voice =
+        voices.find(v => /en-(US|GB)/.test(v.lang) && /male|david|guy|daniel|mark|alex|fred/i.test(v.name)) ||
+        voices.find(v => /en-(US|GB)/.test(v.lang) && /Google|Natural|Microsoft/i.test(v.name)) ||
+        voices.find(v => v.lang && v.lang.startsWith('en')) ||
+        voices[0];
+    }
+    if (canSpeak) {
+      pickVoice();
+      synth.addEventListener('voiceschanged', pickVoice);
+    }
+
+    function speakSynth(text, onEnd) {
+      if (!canSpeak) {
+        if (onEnd) setTimeout(onEnd, 1800);
+        return;
+      }
+      synth.cancel();
+      const plain = text.replace(/\s+/g, ' ').trim();
+      const utter = new SpeechSynthesisUtterance(plain);
+      if (voice) utter.voice = voice;
+      utter.rate = 1.02;
+      utter.pitch = 1;
+
+      const finish = () => {
+        clearInterval(resumeTimer);
+        resumeTimer = null;
+        if (onEnd) onEnd();
+      };
+      utter.addEventListener('end', finish, { once: true });
+      utter.addEventListener('error', (e) => {
+        console.warn('Speech synthesis error — no system voice available?', e.error);
+        finish();
+      }, { once: true });
+
+      synth.speak(utter);
+
+      // Chrome has a long-standing bug where speech silently pauses after
+      // ~15s unless resume() is called periodically. Harmless elsewhere.
+      clearInterval(resumeTimer);
+      resumeTimer = setInterval(() => {
+        if (synth.speaking) synth.resume();
+        else { clearInterval(resumeTimer); resumeTimer = null; }
+      }, 4000);
+    }
+
+    // Tries the real recording first — in whatever format it happens to be
+    // (mp3, m4a, wav, ogg — whatever your recorder or phone produced, no
+    // conversion needed) — then falls back to the synthesized voice only if
+    // none of those exist or the browser refuses to play them.
+    const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'wav', 'ogg'];
+
+    function speak(id, text, onEnd) {
+      if (muted) {
+        if (onEnd) setTimeout(onEnd, 1800);
+        return;
+      }
+      stopSpeaking();
+
+      let settled = false;
+      const finishWithAudio = () => {
+        if (settled) return;
+        settled = true;
+        currentAudio = null;
+        if (onEnd) onEnd();
+      };
+      const finishWithFallback = () => {
+        if (settled) return;
+        settled = true;
+        currentAudio = null;
+        speakSynth(text, onEnd);
+      };
+
+      function tryExtension(i) {
+        if (i >= AUDIO_EXTENSIONS.length) { finishWithFallback(); return; }
+        const audio = new Audio(`${VOICE_DIR}${id}.${AUDIO_EXTENSIONS[i]}`);
+        currentAudio = audio;
+        audio.addEventListener('ended', finishWithAudio);
+        audio.addEventListener('error', () => tryExtension(i + 1));
+        audio.play().catch(() => tryExtension(i + 1));
+      }
+      tryExtension(0);
+    }
+
+    function stopSpeaking() {
+      if (currentAudio) {
+        currentAudio.pause();
+        currentAudio.currentTime = 0;
+        currentAudio = null;
+      }
+      if (canSpeak) synth.cancel();
+      if (resumeTimer) { clearInterval(resumeTimer); resumeTimer = null; }
+    }
+
+    /* ---- guide script, one entry per section — spoken in first person ---- */
+    const guide = [
+      {
+        id: 'top',
+        label: 'Welcome',
+        text: "Welcome to my portfolio. I'm a software engineering student who's genuinely curious about how things get built — MERN is home base, but I'm just as likely to be poking around Unity, WordPress, Framer, Figma, Sketch, or Flutter to see how the other side works. Try clicking into the terminal below and typing help — it actually runs."
+      },
+      {
+        id: 'about',
+        label: 'About',
+        text: "Before development, I spent two years doing independent product research for Amazon marketplace sellers. That habit of reading data carefully now shapes how I approach building software."
+      },
+      {
+        id: 'projects',
+        label: 'Projects',
+        text: "Here's my shipped work — a Titanic survival prediction model in Python, and a C++ blood bank management system I rebuilt to industry standards with safe memory handling."
+      },
+      {
+        id: 'skills',
+        label: 'Skills',
+        text: "My stack spans JavaScript, Java, C++, and Python, the MERN web stack, and applied machine learning with Pandas and Scikit-Learn."
+      },
+      {
+        id: 'education',
+        label: 'Education',
+        text: "I'm a Software Engineering student at Riphah International University, with certifications in machine learning, data science, and systems fundamentals."
+      },
+      {
+        id: 'experience',
+        label: 'Experience',
+        text: "On the experience side: a Sales and Marketing internship at DefensIQ, plus two years of freelance product research for Amazon sellers before that."
+      },
+      {
+        id: 'contact',
+        label: 'Contact',
+        text: "That's the tour. If you'd like to reach out, the contact form right here sends straight to my inbox — internships and entry-level roles included."
+      }
+    ];
+
+    let tourActive = false;
+    let tourIndex = 0;
+
+    function setText(msg) {
+      textEl.textContent = msg;
+    }
+
+    function openPanel() {
+      panel.classList.add('open');
+      panel.setAttribute('aria-hidden', 'false');
+      avatarBtn.setAttribute('aria-expanded', 'true');
+      root.classList.add('has-opened'); // stops the attention-ping permanently once used
+    }
+
+    function closePanel() {
+      panel.classList.remove('open');
+      panel.setAttribute('aria-hidden', 'true');
+      avatarBtn.setAttribute('aria-expanded', 'false');
+    }
+
+    function togglePanel() {
+      if (panel.classList.contains('open')) closePanel();
+      else openPanel();
+    }
+
+    /* ---- guided tour: scrolls + narrates each section in sequence ---- */
+    function goToStep(index) {
+      if (index < 0 || index >= guide.length) return;
+      tourIndex = index;
+      const step = guide[tourIndex];
+      const target = document.getElementById(step.id);
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setText(step.text);
+      stepLabel.textContent = `${tourIndex + 1} / ${guide.length}`;
+      prevBtn.disabled = tourIndex === 0;
+      nextBtn.textContent = tourIndex === guide.length - 1 ? 'restart ↻' : 'next →';
+      speak(step.id, step.text);
+    }
+
+    function startTour() {
+      tourActive = true;
+      tourNav.hidden = false;
+      tourBtn.hidden = true;
+      openPanel();
+      goToStep(0);
+    }
+
+    function stopTour() {
+      tourActive = false;
+      tourNav.hidden = true;
+      tourBtn.hidden = false;
+      stopSpeaking();
+      setText("Tour stopped — click my avatar any time if you want to pick it back up, or use \"Take the tour\" to restart.");
+    }
+
+    tourBtn.addEventListener('click', startTour);
+    stopBtn.addEventListener('click', stopTour);
+    prevBtn.addEventListener('click', () => goToStep(tourIndex - 1));
+    nextBtn.addEventListener('click', () => {
+      if (tourIndex === guide.length - 1) goToStep(0);
+      else goToStep(tourIndex + 1);
+    });
+
+    avatarBtn.addEventListener('click', () => {
+      const wasOpen = panel.classList.contains('open');
+      togglePanel();
+      if (!wasOpen && !tourActive) {
+        // first open outside of a tour: greet + offer the tour, spoken once
+        speak(guide[0].id, guide[0].text);
+      }
+    });
+
+    closeBtn.addEventListener('click', () => {
+      closePanel();
+      stopSpeaking();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && panel.classList.contains('open')) {
+        closePanel();
+        stopSpeaking();
+      }
+    });
+
+    muteBtn.addEventListener('click', () => {
+      muted = !muted;
+      muteBtn.textContent = muted ? '🔇' : '🔊';
+      muteBtn.setAttribute('aria-pressed', String(muted));
+      muteBtn.title = muted ? 'Unmute voice' : 'Mute voice';
+      if (muted) stopSpeaking();
+    });
+
+    // Stop any speech in flight if the visitor navigates away/reloads.
+    window.addEventListener('beforeunload', stopSpeaking);
+  }
+
+  initAIGuide();
 
 });

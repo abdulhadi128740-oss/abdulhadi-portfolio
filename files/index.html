@@ -300,6 +300,35 @@
   <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5l-7 7h4v7h6v-7h4z" fill="currentColor"/></svg>
 </button>
 
+<!-- ================= AI GUIDE ================= -->
+<div id="aiGuide" class="ai-guide">
+  <div id="guidePanel" class="guide-panel" role="dialog" aria-label="Portfolio guide" aria-hidden="true">
+    <div class="guide-panel-head">
+      <img src="guide-avatar-bust.jpg" alt="" class="guide-panel-portrait">
+      <div class="guide-panel-heading">
+        <span class="guide-name">Hadi's Guide</span>
+        <span class="guide-sub">here to walk you through the site</span>
+      </div>
+      <button id="guideCloseBtn" class="guide-icon-btn" aria-label="Close guide">✕</button>
+    </div>
+    <p id="guideText" class="guide-text" aria-live="polite">Hey! I'm Abdulhadi, in widget form — always testing something new, from Unity to Figma. Click &quot;Take the tour&quot; and I'll show you around, section by section.</p>
+    <div class="guide-panel-actions">
+      <button id="guideTourBtn" class="btn btn-primary guide-btn">Take the tour</button>
+      <button id="guideMuteBtn" class="guide-icon-btn" aria-label="Mute voice" aria-pressed="false" title="Toggle voice">🔊</button>
+    </div>
+    <div id="guideTourNav" class="guide-tour-nav" hidden>
+      <button id="guidePrevBtn" class="guide-tour-link" aria-label="Previous section">← back</button>
+      <span id="guideTourStep" class="guide-tour-step">1 / 6</span>
+      <button id="guideStopBtn" class="guide-tour-link" aria-label="Stop tour">stop</button>
+      <button id="guideNextBtn" class="guide-tour-link" aria-label="Next section">next →</button>
+    </div>
+  </div>
+  <button id="guideAvatarBtn" class="guide-avatar-btn" aria-label="Open portfolio guide" aria-haspopup="dialog" aria-expanded="false">
+    <img src="guide-avatar-head.jpg" alt="Portfolio guide avatar">
+    <span class="guide-ping" aria-hidden="true"></span>
+  </button>
+</div>
+
 <footer class="footer">
   <p>Built with HTML, CSS &amp; JS by Abdulhadi Kamran — <span id="year"></span></p>
 </footer>
